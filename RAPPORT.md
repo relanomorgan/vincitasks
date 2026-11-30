@@ -7,7 +7,7 @@ Dépôt : https://github.com/relanomorgan/vincitasks
 
 - Règles de protection choisies et justification :
 
-La règle cible toutes les branches pour une sécurité maximale.
+La règle cible la branche main.
 
 Voici les règles que j'ai coché :
 
