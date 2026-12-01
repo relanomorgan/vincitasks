@@ -115,3 +115,17 @@ jobs:
             echo "| Commit | \`$GITHUB_SHA\` |"
             echo "| Auteur | $GITHUB_ACTOR |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publier la release GitHub
+    needs: deploy-production
+    # Uniquement pour un tag de version (v1.2.3), pas pour un simple push sur main
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # nécessaire pour créer la release
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
