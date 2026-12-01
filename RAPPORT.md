@@ -167,27 +167,27 @@ Au niveau de la création du fichier ci.yml (début sur les notions de CI/CD);
 
 # Premier build (test 1) : 
 
-![alt text](image.png)
+![alt text](captures/jour2-image.png)
 
 # Deuxième build (cette fois-ci en local pour le test de conteneurisation) :
 
-![alt text](image-1.png)
+![alt text](captures/jour2-image-1.png)
 
 On remarque que le build est relativement léger et prend très peu de temps.
 
 On démarre le conteneur : `docker run -d --name vt -p 8000:8000 vincitasks:local`
 
-![alt text](image-2.png)
+![alt text](captures/jour2-image-2.png)
 
 On va maintenant build une image non pas avec la version SLIM de Python mais la version normale puis comparer :
 
-![alt text](image-3.png)
+![alt text](captures/jour2-image-3.png)
 
 On se rend compte que le build est beaucoup plus long que le premier.
 
 On compare nos deux images : `docker images vincitasks` 
 
-![alt text](image-4.png)
+![alt text](captures/jour2-image-4.png)
 
 Pour des raisons de place sur mon disque, je vais supprimer l'image trop lourde : `docker rmi vincitasks:full`
 
