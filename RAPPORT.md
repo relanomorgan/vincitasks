@@ -228,6 +228,10 @@ Le pipeline CD enchaîne : construction et publication de l'image → déploieme
 Le déploiement se fait par digest (`@sha256:...`) : la production reçoit exactement l'image testée en recette, sans risque qu'un tag ait été déplacé entre-temps.
 Le test de fumée vérifie que l'application répond et que la version servie est bien celle attendue.
 
+Le script interroge `/health` jusqu'à 20 fois (toutes les 2 s) le temps que l'application démarre, puis affiche la réponse reçue et compare la version au SHA attendu (`sha-b25c90b`) :
+
+![alt text](captures/jour2-test-fumee.png)
+
 ![alt text](captures/jour2-environnements.png)
 
 Deux branches par environnements, `main` et `v*` 
