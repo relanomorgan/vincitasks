@@ -238,6 +238,57 @@ Déploiement en production :
 
 ![alt text](captures/jour2-resume-production.png)
 
+# TP 2C
+
+## Release automatique (v1.1.0)
+
+Un job `release` a été ajouté à la fin du pipeline CD. Il ne s'exécute que pour un tag de version (`if: startsWith(github.ref, 'refs/tags/v')`), uniquement après un déploiement réussi en production (`needs: deploy-production`), et il est le seul job à avoir la permission `contents: write`.
+Il crée la release GitHub avec `gh release create --generate-notes --verify-tag` : les notes de version sont générées automatiquement à partir des PR fusionnées depuis la version précédente.
+
+Pourquoi 1.1.0 est un incrément mineur :
+
+Le versionnement sémantique (MAJEUR.MINEUR.CORRECTIF) indique la nature des changements :
+- MAJEUR : changement incompatible (un client existant peut casser) ;
+- MINEUR : nouvelle fonctionnalité rétrocompatible ;
+- CORRECTIF : correction de bug sans nouvelle fonctionnalité.
+
+La 1.1.0 ajoute le champ `priority` aux tâches. C'est une nouvelle fonctionnalité, mais elle est rétrocompatible : le champ est facultatif à la création (valeur par défaut `normale`), et les clients existants qui envoient seulement `{"title": "..."}` continuent de fonctionner. La réponse contient un champ en plus, ce qui ne casse pas un client qui l'ignore.
+Ce n'est donc ni un correctif (1.0.1), ni un changement majeur (2.0.0) : c'est un incrément mineur.
+
+## Workflow de retour arrière (rollback.yml)
+
+Le workflow `Rollback production` se lance manuellement (`workflow_dispatch`) avec une entrée obligatoire `version`. Il s'exécute dans l'environnement `production`, donc avec la même approbation qu'un déploiement.
+Il vérifie le format de la version, tire l'image `ghcr.io/relanomorgan/vincitasks:<version>` (échec explicite avec un message clair si elle n'existe pas), la déploie, puis lance le test de fumée avec cette version.
+Il ne reconstruit rien : il redéploie une image déjà présente dans le registre.
+
+## Exercice d'incident : retour de la 1.1.0 vers la 1.0.0
+
+Scénario : la 1.1.0 est déclarée défectueuse par le support, il faut revenir à la 1.0.0.
+
+Décision prise à **14h18**, on lance le workflow `Rollback production` :
+
+![alt text](captures/jour2-rollback-workflow.png)
+
+On choisit la version à restaurer :
+
+![alt text](captures/jour2-rollback-version.png)
+
+Après approbation, le retour arrière de la production fonctionne, test de fumée compris :
+
+![alt text](captures/jour2-rollback-succes.png)
+
+Le test de fumée a réussi à **14h20**.
+
+**Temps de restauration mesuré : environ 2 minutes.**
+
+L'exécution du job elle-même ne dure que 9 secondes : l'essentiel du temps est passé à lancer le workflow et surtout à obtenir l'approbation humaine.
+
+Deux idées pour réduire ce temps :
+1. **Préparer et automatiser la décision** : documenter la procédure (runbook) et désigner à l'avance plusieurs approbateurs possibles pour ne pas dépendre d'une seule personne disponible. On peut aller plus loin avec un rollback automatique, déclenché quand le test de fumée ou la supervision détecte une erreur juste après un déploiement.
+2. **Ne pas redéployer, mais basculer** : garder l'ancienne version prête à tourner à côté de la nouvelle (déploiement blue/green). Le retour arrière devient une simple bascule du trafic vers l'ancienne version, quasi instantanée, sans téléchargement d'image ni démarrage de conteneur.
+
+
+
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
