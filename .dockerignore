@@ -1,0 +1,23 @@
+# Historique git : inutile dans l'image et peut contenir des infos sensibles
+.git
+.github
+
+# Environnement virtuel local (propre à Windows, inutilisable dans l'image Linux)
+.venv
+
+# Tests : pas besoin en production
+tests
+
+# Bases SQLite locales
+*.db
+
+# Caches et fichiers générés
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+rapport-tests.xml
+
+# Documentation et captures du TP
+RAPPORT.md
+captures
