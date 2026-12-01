@@ -191,7 +191,29 @@ On compare nos deux images : `docker images vincitasks`
 
 Pour des raisons de place sur mon disque, je vais supprimer l'image trop lourde : `docker rmi vincitasks:full`
 
+Ensuite on va publier l'image et observer la pipeline : 
 
+![alt text](captures/jour2-cd-1.png)
+
+![alt text](captures/jour2-cd-2.png)
+
+![alt text](captures/jour2-cd-3.png)
+
+La CD est ok !
+
+On voit bien le package apparaître sur le dépôt : 
+
+![alt text](captures/jour2-package-1.png)
+
+![alt text](captures/jour2-package-2.png)
+
+Voici le digest de l'image 1.0.0 (`ghcr.io/relanomorgan/vincitasks:1.0.0`) : `sha256:bfe9d3a75551d76e28994395d65fc13d7adff134ea4641b14c176e8d112ce6b1`
+
+![alt text](captures/jour2-digest.png)
+
+Un tag (comme `1.0.0` ou `latest`) est une étiquette lisible mais modifiable : on peut la déplacer vers une autre image en republiant, donc elle ne garantit pas le contenu exact.
+
+Un digest (`sha256:...`) est l'empreinte calculée à partir du contenu même de l'image : il est immuable et désigne toujours exactement la même image, ce qui en fait la référence fiable pour déployer ou vérifier ce qui tourne.
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
