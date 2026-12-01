@@ -215,6 +215,29 @@ Un tag (comme `1.0.0` ou `latest`) est une étiquette lisible mais modifiable : 
 
 Un digest (`sha256:...`) est l'empreinte calculée à partir du contenu même de l'image : il est immuable et désigne toujours exactement la même image, ce qui en fait la référence fiable pour déployer ou vérifier ce qui tourne.
 
+# TP 2B
+
+Création des environnements :
+
+- `recette` : aucune règle d'approbation, déploiement autorisé uniquement depuis `main` et les tags `v*`.
+- `production` : approbation obligatoire (Required reviewers), auto-approbation interdite (Prevent self-review), et mêmes restrictions de branches et de tags.
+
+Limiter les branches autorisées empêche de déployer depuis une branche de travail non relue. L'approbation obligatoire garde une validation humaine avant la mise en production.
+
+Le pipeline CD enchaîne : construction et publication de l'image → déploiement en recette + test de fumée → attente d'approbation → déploiement en production + test de fumée.
+Le déploiement se fait par digest (`@sha256:...`) : la production reçoit exactement l'image testée en recette, sans risque qu'un tag ait été déplacé entre-temps.
+Le test de fumée vérifie que l'application répond et que la version servie est bien celle attendue.
+
+![alt text](captures/jour2-environnements.png)
+
+Deux branches par environnements, `main` et `v*` 
+
+Déploiement en production : 
+
+![alt text](captures/jour2-cd-v1.1.0-en-cours.png)
+
+![alt text](captures/jour2-resume-production.png)
+
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
