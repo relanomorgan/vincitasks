@@ -384,9 +384,9 @@ Les 5 jobs s'exécutent en parallèle :
 
 #### Étape 8 – Rendre les contrôles obligatoires
 
-`Secrets (gitleaks)`, `SAST (Bandit)`, `SCA (pip-audit + Trivy)` et `Image (Trivy + SBOM)` sont ajoutés aux status checks requis de `main`. Sur le code actuel, le workflow échoue :
+`Secrets (gitleaks)`, `SAST (Bandit)`, `SCA (pip-audit + Trivy)` et `Image (Trivy + SBOM)` sont ajoutés aux status checks requis de `main`. Sur le code actuel (PR #30), le workflow échoue sur 3 jobs bloquants : `bandit`, `sca` et `image`. `secrets` et `sast` passent.
 
-<!-- Capture : workflow Sécurité en échec -->
+<!-- Capture : workflow Sécurité en échec sur la PR #30 -->
 
 **Problèmes détectés**
 
@@ -395,15 +395,22 @@ Les 5 jobs s'exécutent en parallèle :
 | Bandit | B104 `hardcoded_bind_all_interfaces` | `wsgi.py:6` | Moyenne |
 | Bandit | B608 `hardcoded_sql_expressions` (injection SQL) | `app/routes.py:70` | Moyenne |
 | Bandit | B506 `yaml_load` (désérialisation dangereuse) | `app/routes.py:78` | Moyenne |
-| pip-audit | PYSEC-2026-2151 | `flask` 3.0.3 (corrigé en 3.1.3) | <!-- à compléter --> |
-| pip-audit | PYSEC-2026-1860, -2044, -2045, -2046, -2320, -3417, -4312 | `werkzeug` 3.0.3 (corrigé en 3.1.9) | <!-- à compléter --> |
-| pip-audit | PYSEC-2026-1471, -1472, -1475 | `jinja2` 3.1.4 (corrigé en 3.1.6) | <!-- à compléter --> |
-| pip-audit | PYSEC-2026-1872, -1873, -2275 | `requests` 2.31.0 (corrigé en 2.33.0) | <!-- à compléter --> |
-| Trivy (fs) | <!-- à compléter après le run --> | | |
-| Trivy (image) | <!-- à compléter après le run --> | | |
-| Semgrep | <!-- à compléter : Security › Code scanning --> | | |
+| pip-audit | PYSEC-2026-2151 | `flask` 3.0.3 (corrigé en 3.1.3) | Inférieure à HIGH |
+| pip-audit | PYSEC-2026-1860, -2044, -2045, -2046, -2320, -3417, -4312 | `werkzeug` 3.0.3 (corrigé en 3.1.9) | Inférieure à HIGH |
+| pip-audit | PYSEC-2026-1471, -1472, -1475 | `jinja2` 3.1.4 (corrigé en 3.1.6) | Inférieure à HIGH |
+| pip-audit | PYSEC-2026-1872, -1873, -2275 | `requests` 2.31.0 (corrigé en 2.33.0) | Inférieure à HIGH |
+| Trivy (image) | CVE-2026-124851 | `libzstd1` 1.5.7+dfsg-1, paquet Debian de l'image de base (corrigé en 1.5.7+dfsg-1+deb13u1) | **HIGH** |
+| Semgrep | `tainted-sql-string` (injection SQL) | `app/routes.py:70` | Erreur |
+| Semgrep | `avoid-pyyaml-load` | `app/routes.py:78` | Erreur |
+| Semgrep | `avoid_app_run_with_bad_host` | `wsgi.py:6` | Avertissement |
+| Semgrep | `dependabot-missing-cooldown` (×3) | `.github/dependabot.yml` | Avertissement |
 
-Les deux B105 de la partie A ont disparu : les secrets ne sont plus dans le code.
+Observations :
+- **pip-audit et Trivy n'ont pas le même seuil.** pip-audit signale toutes les vulnérabilités connues (14, dans 4 paquets) et fait échouer le job. Trivy `fs` n'en remonte aucune, car aucune n'atteint HIGH ou CRITICAL : `pip-audit` est donc plus strict que la règle R3.
+- **Trivy sur l'image** trouve une faille que l'analyse du code ne pouvait pas voir : elle est dans un paquet système Debian de l'image de base, pas dans nos dépendances Python.
+- **Semgrep** retrouve les mêmes failles que Bandit, et ajoute une remarque sur la configuration Dependabot. Il n'est pas bloquant : ses résultats sont publiés dans *Security › Code scanning*.
+- Le SBOM CycloneDX est bien produit et archivé (artefact `sbom-cyclonedx`, conservé 90 jours), même si le scan de l'image échoue.
+- Les deux B105 de la partie A ont disparu : les secrets ne sont plus dans le code.
 
 <!-- Capture : Security › Code scanning -->
 
