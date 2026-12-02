@@ -5,15 +5,21 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7   # attendre 7 jours avant de proposer une nouvelle version
 
   # Actions utilisées dans .github/workflows (met aussi à jour les SHA épinglés)
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7   # attendre 7 jours avant de proposer une nouvelle version
 
   # Image de base du Dockerfile
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7   # attendre 7 jours avant de proposer une nouvelle version

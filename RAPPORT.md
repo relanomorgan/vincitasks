@@ -29,7 +29,7 @@ La règle cible la branche `main`. Voici les règles que j'ai cochées :
 | ↳ Require conversation resolution before merging | Forcer la résolution des commentaires sur le code avant de merge. |
 | ↳ Require an additional approval for unattributed Copilot pull requests | Mesure de prévention quant à l'utilisation de l'IA sur le dépôt. |
 
-<!-- À compléter : nombre d'approbations obligatoires (0 si seul sur le dépôt, avec la raison) et liste de contournement vide. -->
+Je travaille seul sur le dépôt : GitHub n'autorise pas l'auteur d'une PR à l'approuver, donc le nombre d'approbations obligatoires est à **0**. La liste de contournement (bypass list) est **vide** : personne, même pas l'administrateur, ne peut passer outre ces règles.
 
 #### Étape 4 – Preuve du refus de push direct
 
@@ -365,6 +365,69 @@ Appliqué aux quatre workflows (`ci.yml`, `cd.yml`, `rollback.yml`, `security.ym
 ![PR ouvertes par Dependabot](captures/jour3-dependabot-pr.png)
 
 La PR Flask (#21) échoue en CI : Flask 3.1 a besoin de Werkzeug 3.1, encore fixé en 3.0.3. Les deux mises à jour devront être faites ensemble.
+
+### TP 3B – Pipeline de sécurité
+
+#### Étape 7 – Compléter `security.yml`
+
+Déclencheurs : push et PR sur `main`, chaque lundi à 6 h (`schedule`), et à la main (`workflow_dispatch`). Le lancement hebdomadaire détecte les nouvelles CVE même quand le code ne change pas.
+
+Les 5 jobs s'exécutent en parallèle :
+
+| Job | Outil | Bloquant ? | Règle PSSI |
+|---|---|---|---|
+| `secrets` | gitleaks | Oui | R1 |
+| `sast` | Semgrep (`p/python`, `p/owasp-top-ten`), SARIF envoyé dans Code scanning | Non (rapport) | R4 |
+| `bandit` | Bandit, `--severity-level medium` | Oui | R4 |
+| `sca` | pip-audit + Trivy `fs` (HIGH/CRITICAL avec correctif) | Oui | R3 |
+| `image` | Trivy sur l'image + SBOM CycloneDX archivé 90 jours | Oui | R5, R6, R10 |
+
+#### Étape 8 – Rendre les contrôles obligatoires
+
+`Secrets (gitleaks)`, `SAST (Bandit)`, `SCA (pip-audit + Trivy)` et `Image (Trivy + SBOM)` sont ajoutés aux status checks requis de `main`. Sur le code actuel (PR #30), le workflow échoue sur 3 jobs bloquants : `bandit`, `sca` et `image`. `secrets` et `sast` passent.
+
+![Workflow Sécurité en échec sur la PR #30, avec le SBOM archivé](captures/jour3-securite-echec.png)
+
+**Problèmes détectés**
+
+| Outil | Règle ou CVE | Fichier | Sévérité |
+|---|---|---|---|
+| Bandit | B104 `hardcoded_bind_all_interfaces` | `wsgi.py:6` | Moyenne |
+| Bandit | B608 `hardcoded_sql_expressions` (injection SQL) | `app/routes.py:70` | Moyenne |
+| Bandit | B506 `yaml_load` (désérialisation dangereuse) | `app/routes.py:78` | Moyenne |
+| pip-audit | PYSEC-2026-2151 | `flask` 3.0.3 (corrigé en 3.1.3) | Inférieure à HIGH |
+| pip-audit | PYSEC-2026-1860, -2044, -2045, -2046, -2320, -3417, -4312 | `werkzeug` 3.0.3 (corrigé en 3.1.9) | Inférieure à HIGH |
+| pip-audit | PYSEC-2026-1471, -1472, -1475 | `jinja2` 3.1.4 (corrigé en 3.1.6) | Inférieure à HIGH |
+| pip-audit | PYSEC-2026-1872, -1873, -2275 | `requests` 2.31.0 (corrigé en 2.33.0) | Inférieure à HIGH |
+| Trivy (image) | CVE-2026-124851 | `libzstd1` 1.5.7+dfsg-1, paquet Debian de l'image de base (corrigé en 1.5.7+dfsg-1+deb13u1) | **HIGH** |
+| Semgrep | `tainted-sql-string` (injection SQL) | `app/routes.py:70` | Erreur |
+| Semgrep | `avoid-pyyaml-load` | `app/routes.py:78` | Erreur |
+| Semgrep | `avoid_app_run_with_bad_host` | `wsgi.py:6` | Avertissement |
+| Semgrep | `dependabot-missing-cooldown` (×3) | `.github/dependabot.yml` | Avertissement |
+
+Observations :
+- **pip-audit et Trivy n'ont pas le même seuil.** pip-audit signale toutes les vulnérabilités connues (14, dans 4 paquets) et fait échouer le job. Trivy `fs` n'en remonte aucune, car aucune n'atteint HIGH ou CRITICAL : `pip-audit` est donc plus strict que la règle R3.
+- **Trivy sur l'image** trouve une faille que l'analyse du code ne pouvait pas voir : elle est dans un paquet système Debian de l'image de base, pas dans nos dépendances Python.
+- **Semgrep** retrouve les mêmes failles que Bandit, et ajoute une remarque sur la configuration Dependabot. Il n'est pas bloquant : ses résultats sont publiés dans *Security › Code scanning*.
+- Le SBOM CycloneDX est bien produit et archivé (artefact `sbom-cyclonedx`, conservé 90 jours), même si le scan de l'image échoue.
+- Les deux B105 de la partie A ont disparu : les secrets ne sont plus dans le code.
+
+#### Corrections
+
+Chaque problème bloquant a été corrigé dans la même PR, jusqu'à obtenir tous les contrôles au vert :
+
+| Problème | Correction |
+|---|---|
+| Injection SQL (`routes.py`) | Requête paramétrée : `execute("... LIKE ?", (f"%{q}%",))` |
+| `yaml.load` (`routes.py`) | `yaml.safe_load`, avec une réponse 400 si le YAML est invalide |
+| `0.0.0.0` + `debug=True` (`wsgi.py`) | Écoute sur `127.0.0.1` sans debug (lancement local uniquement, gunicorn en production) |
+| 14 vulnérabilités pip-audit | Flask 3.1.3, Werkzeug 3.1.9, Jinja2 3.1.6, requests 2.34.2 (Flask et Werkzeug ensemble, voir la PR Dependabot #21) |
+| CVE-2026-124851 (`libzstd1`) | `apt-get upgrade` dans l'image finale du Dockerfile |
+| `dependabot-missing-cooldown` (Semgrep) | `cooldown: default-days: 7` : une nouvelle version n'est proposée qu'après 7 jours |
+
+Deux tests de non-régression ont été ajoutés : une recherche `' OR '1'='1` ne renvoie plus rien, et un YAML contenant un objet Python est refusé (code 400). Résultat : 11 tests passent, et les 9 checks de la PR sont au vert.
+
+Les alertes Semgrep du tableau ci-dessus sont celles publiées dans *Security › Code scanning* (6 alertes ouvertes).
 
 ---
 

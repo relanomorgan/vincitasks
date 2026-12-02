@@ -52,3 +52,18 @@ def test_create_with_priority(client):
 def test_invalid_priority(client):
     resp = client.post("/tasks", json={"title": "Tâche", "priority": "urgente"})
     assert resp.status_code == 400
+
+
+def test_search_injection_sql(client):
+    client.post("/tasks", json={"title": "Tâche visible"})
+    # Avant correction, cette saisie modifiait la requête et renvoyait toutes les tâches
+    resp = client.get("/tasks/search?q=' OR '1'='1")
+    assert resp.status_code == 200
+    assert resp.get_json() == []
+
+
+def test_import_yaml_refuse_objets_python(client):
+    charge = "!!python/object/apply:os.system ['echo pirate']"
+    # Avant correction, yaml.load exécutait la commande ; safe_load la refuse
+    resp = client.post("/tasks/import", data=charge)
+    assert resp.status_code == 400
