@@ -412,6 +412,21 @@ Observations :
 - Le SBOM CycloneDX est bien produit et archivé (artefact `sbom-cyclonedx`, conservé 90 jours), même si le scan de l'image échoue.
 - Les deux B105 de la partie A ont disparu : les secrets ne sont plus dans le code.
 
+#### Corrections
+
+Chaque problème bloquant a été corrigé dans la même PR, jusqu'à obtenir tous les contrôles au vert :
+
+| Problème | Correction |
+|---|---|
+| Injection SQL (`routes.py`) | Requête paramétrée : `execute("... LIKE ?", (f"%{q}%",))` |
+| `yaml.load` (`routes.py`) | `yaml.safe_load`, avec une réponse 400 si le YAML est invalide |
+| `0.0.0.0` + `debug=True` (`wsgi.py`) | Écoute sur `127.0.0.1` sans debug (lancement local uniquement, gunicorn en production) |
+| 14 vulnérabilités pip-audit | Flask 3.1.3, Werkzeug 3.1.9, Jinja2 3.1.6, requests 2.34.2 (Flask et Werkzeug ensemble, voir la PR Dependabot #21) |
+| CVE-2026-124851 (`libzstd1`) | `apt-get upgrade` dans l'image finale du Dockerfile |
+| `dependabot-missing-cooldown` (Semgrep) | `cooldown: default-days: 7` : une nouvelle version n'est proposée qu'après 7 jours |
+
+Deux tests de non-régression ont été ajoutés : une recherche `' OR '1'='1` ne renvoie plus rien, et un YAML contenant un objet Python est refusé (code 400). Résultat : 11 tests passent, et les 9 checks de la PR sont au vert.
+
 Les alertes Semgrep du tableau ci-dessus sont celles publiées dans *Security › Code scanning* (6 alertes ouvertes).
 
 ---
