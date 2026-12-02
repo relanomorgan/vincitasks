@@ -226,11 +226,15 @@ Digest de l'image 1.0.0 (`ghcr.io/relanomorgan/vincitasks:1.0.0`) : `sha256:bfe9
 | Environnement | Règles |
 |---|---|
 | `recette` | Aucune approbation ; déploiement autorisé uniquement depuis `main` et les tags `v*` |
-| `production` | Approbation obligatoire (Required reviewers), Prevent self-review, mêmes branches autorisées |
+| `production` | Approbation obligatoire (Required reviewers : moi), mêmes branches autorisées |
 
 Limiter les branches autorisées empêche de déployer depuis une branche de travail non relue. L'approbation obligatoire garde une validation humaine avant la mise en production.
 
+*Prevent self-review* n'est pas activé : je suis seul sur le dépôt, et cette option m'empêcherait d'approuver mes propres déploiements.
+
 ![Environnements recette et production](captures/jour2-environnements.png)
+
+> **Incident constaté au jour 3 :** le déploiement du merge de la PR #30 est parti en production sans attendre d'approbation. La règle *Required reviewers* n'était plus présente sur l'environnement `production`, seule la restriction de branches restait. Elle a été remise en place. Leçon : une règle de protection se vérifie, elle ne se suppose pas.
 
 #### Étape 6 – Jobs de déploiement
 
@@ -412,22 +416,70 @@ Observations :
 - Le SBOM CycloneDX est bien produit et archivé (artefact `sbom-cyclonedx`, conservé 90 jours), même si le scan de l'image échoue.
 - Les deux B105 de la partie A ont disparu : les secrets ne sont plus dans le code.
 
-#### Corrections
-
-Chaque problème bloquant a été corrigé dans la même PR, jusqu'à obtenir tous les contrôles au vert :
-
-| Problème | Correction |
-|---|---|
-| Injection SQL (`routes.py`) | Requête paramétrée : `execute("... LIKE ?", (f"%{q}%",))` |
-| `yaml.load` (`routes.py`) | `yaml.safe_load`, avec une réponse 400 si le YAML est invalide |
-| `0.0.0.0` + `debug=True` (`wsgi.py`) | Écoute sur `127.0.0.1` sans debug (lancement local uniquement, gunicorn en production) |
-| 14 vulnérabilités pip-audit | Flask 3.1.3, Werkzeug 3.1.9, Jinja2 3.1.6, requests 2.34.2 (Flask et Werkzeug ensemble, voir la PR Dependabot #21) |
-| CVE-2026-124851 (`libzstd1`) | `apt-get upgrade` dans l'image finale du Dockerfile |
-| `dependabot-missing-cooldown` (Semgrep) | `cooldown: default-days: 7` : une nouvelle version n'est proposée qu'après 7 jours |
-
-Deux tests de non-régression ont été ajoutés : une recherche `' OR '1'='1` ne renvoie plus rien, et un YAML contenant un objet Python est refusé (code 400). Résultat : 11 tests passent, et les 9 checks de la PR sont au vert.
-
 Les alertes Semgrep du tableau ci-dessus sont celles publiées dans *Security › Code scanning* (6 alertes ouvertes).
+
+### TP 3C – Remédiation, non-régression et conformité
+
+#### Étape 9 – Corriger le code
+
+Les failles ont été corrigées dès que le pipeline de la partie B les a signalées (PR #30), afin de remettre `main` au vert. Les tests de non-régression sont regroupés dans `tests/test_security.py` (branche `fix/securite`) :
+
+| Faille | Correction | Test de non-régression |
+|---|---|---|
+| Injection SQL (`routes.py`) | Requête paramétrée : `execute("... LIKE ?", (f"%{q}%",))` | `?q=' OR '1'='1` ne renvoie aucune tâche |
+| `yaml.load` (`routes.py`) | `yaml.safe_load`, réponse 400 si le YAML est invalide | `!!python/object/apply:os.system` est refusé (400) |
+| `debug=True` (`wsgi.py`) | Debug supprimé | `app.run` n'a pas `debug=True` |
+| `0.0.0.0` (`wsgi.py`) | Écoute sur `127.0.0.1` (lancement local ; gunicorn en production) | `app.run` n'écoute pas sur toutes les interfaces |
+
+**Échec puis succès :** les tests ont été exécutés sur le code d'avant correction (commit `ecf6a68`), puis sur le code corrigé.
+
+```text
+# Ancien code (ecf6a68)
+FAILED tests/test_security.py::test_recherche_injection_sql
+FAILED tests/test_security.py::test_import_yaml_refuse_objet_python
+FAILED tests/test_security.py::test_serveur_dev_sans_debug
+FAILED tests/test_security.py::test_serveur_dev_ecoute_locale
+4 failed in 0.82s
+
+# Code corrigé
+4 passed in 0.19s
+```
+
+Au total, 13 tests passent (9 fonctionnels + 4 de sécurité).
+
+En bonus, une règle Semgrep personnalisée (`.semgrep/regles.yml`, id `flask-debug-interdit`) interdit `app.run(..., debug=True)`. Elle est ajoutée au job `sast`.
+
+#### Étape 10 – Mettre à jour les dépendances
+
+| Paquet | Avant | Après |
+|---|---|---|
+| Flask | 3.0.3 | 3.1.3 |
+| Werkzeug | 3.0.3 | 3.1.9 |
+| Jinja2 | 3.1.4 | 3.1.6 |
+| requests | 2.31.0 | 2.34.2 |
+
+Flask 3.1 exige Werkzeug 3.1, donc les deux sont mis à jour ensemble (c'est ce qui faisait échouer la PR Dependabot #21). La CVE de l'image (`libzstd1`) est corrigée par un `apt-get upgrade` dans le Dockerfile. Résultat : `pip-audit` affiche `No known vulnerabilities found`, les tests passent, et Dependabot a fermé ses PR devenues inutiles (#18, #19, #21, #22).
+
+Un délai `cooldown: default-days: 7` est aussi ajouté à Dependabot (alerte Semgrep) : une nouvelle version n'est proposée qu'après 7 jours, le temps qu'une version piégée soit repérée.
+
+#### Étape 11 – Documenter une exception
+
+Aucune vulnérabilité ne reste sans correctif. `.trivyignore` contient donc une exception **fictive**, commentée, pour montrer le format : identifiant, composant, justification, validé par, date d'expiration (`exp:2027-01-01`, soit 30 jours, règle R8). Passé cette date, Trivy signale de nouveau la faille : l'exception ne peut pas être oubliée.
+
+#### Étape 12 – Matrice de conformité PSSI
+
+| Règle | Contrôle automatisé | Où dans le pipeline | Preuve produite | Limite ou risque résiduel |
+|---|---|---|---|---|
+| **R1** Aucun secret | gitleaks (historique complet), hook pre-commit, Push protection GitHub | `security.yml` › `secrets` (bloquant), poste du développeur, serveur GitHub | Log du job, rapport SARIF `gitleaks-results` | Secrets peu aléatoires mal détectés (`SECRET_KEY` manquée) ; la révocation sous 24 h reste manuelle |
+| **R2** Revue et approbation | PR obligatoire, Code Owners, approbation de l'environnement `production` | Règle de `main`, `cd.yml` › `deploy-production` | Historique des PR et des approbations de déploiement | **Partiellement couverte** : seul sur le dépôt, 0 approbation et auto-approbation possibles, donc pas de « personne distincte ». La règle a aussi disparu une fois (incident du jour 3). Proposition : un binôme, 1 approbation et *Prevent self-review* |
+| **R3** Pas de vulnérabilité HIGH/CRITICAL corrigeable | pip-audit, Trivy `fs`, Trivy image, Dependabot | `security.yml` › `sca` et `image` (bloquants) + scan hebdomadaire | Logs des jobs, PR Dependabot | `ignore-unfixed` laisse passer les failles sans correctif ; l'image scannée est reconstruite à part, ce n'est pas exactement celle publiée par `cd.yml` |
+| **R4** Analyse du code à chaque modification, moyenne et plus bloquante | Bandit (`--severity-level medium`), Semgrep | `security.yml` › `bandit` (bloquant), `sast` (rapport) | Logs, alertes *Security › Code scanning* | Semgrep n'est pas bloquant ; seules les règles connues sont détectées (pas de faille de logique métier) |
+| **R5** Image minimale, non root, analysée avant publication | Dockerfile `python:3.12-slim`, UID 10001, Trivy image | `Dockerfile`, `security.yml` › `image` | Log Trivy, `docker exec id` (jour 2) | Le scan se fait dans `security.yml`, pas dans `cd.yml` juste avant le push : proposition, scanner l'image dans le job `image` du CD avant publication |
+| **R6** SBOM pour chaque version | SBOM CycloneDX généré par Trivy | `security.yml` › `image` | Artefact `sbom-cyclonedx` (90 jours) | Généré par exécution du workflow, pas rattaché à chaque version livrée : proposition, le joindre à la release GitHub dans `cd.yml` |
+| **R7** Moindre privilège, secrets dans un coffre | `permissions: {}` puis droits par job, actions épinglées par SHA, `persist-credentials: false`, secrets d'environnement GitHub | Tous les workflows | Fichiers de workflow versionnés et relus en PR | Le `GITHUB_TOKEN` reste puissant dans les jobs qui écrivent ; le coffre est celui de GitHub (pas de rotation automatique) |
+| **R8** Dérogation justifiée, validée, 30 jours max | `exp:` dans `.trivyignore`, dates dans `.gitleaksignore` | Lu par Trivy et gitleaks à chaque scan | Fichiers versionnés (qui, quand, pourquoi) | La validation par le RSSI n'est pas imposée techniquement : proposition, ajouter le RSSI comme Code Owner de `.trivyignore` et `.gitleaksignore` |
+| **R9** Tests dynamiques (DAST) en recette | **Non couverte** | — | — | Proposition : un scan OWASP ZAP *baseline* sur l'application en recette, dans `cd.yml` entre `deploy-recette` et `deploy-production` (prévu au jour 4) |
+| **R10** Journaux et preuves conservés 90 jours | Rétention des artefacts (`retention-days: 90`) | `security.yml` › `image` ; rétention par défaut des logs GitHub | Artefacts et logs des exécutions | **Partiellement couverte** : les logs dépendent du réglage de rétention du dépôt et ne sont pas archivés hors de GitHub |
 
 ---
 

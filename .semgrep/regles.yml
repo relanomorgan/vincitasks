@@ -1,0 +1,8 @@
+rules:
+  - id: flask-debug-interdit
+    languages: [python]
+    severity: ERROR
+    message: >-
+      debug=True active le debugger Werkzeug, qui permet d'exécuter du code à distance.
+      Ne jamais l'activer, même en développement sur une interface réseau.
+    pattern: $APP.run(..., debug=True, ...)
