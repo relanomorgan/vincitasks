@@ -250,7 +250,9 @@ Déploiement en production :
 
 ![Pipeline CD en cours](captures/jour2-cd-v1.1.0-en-cours.png)
 
-<!-- À compléter : capture de l'écran d'attente d'approbation (bouton "Review deployments"). -->
+Après la recette, le pipeline s'arrête et attend l'approbation avant la production :
+
+![Attente d'approbation avant la production](captures/jour2-attente-approbation.png)
 
 ![Résumé du déploiement en production](captures/jour2-resume-production.png)
 
