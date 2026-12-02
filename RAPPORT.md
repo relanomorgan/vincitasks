@@ -366,6 +366,47 @@ Appliqué aux quatre workflows (`ci.yml`, `cd.yml`, `rollback.yml`, `security.ym
 
 La PR Flask (#21) échoue en CI : Flask 3.1 a besoin de Werkzeug 3.1, encore fixé en 3.0.3. Les deux mises à jour devront être faites ensemble.
 
+### TP 3B – Pipeline de sécurité
+
+#### Étape 7 – Compléter `security.yml`
+
+Déclencheurs : push et PR sur `main`, chaque lundi à 6 h (`schedule`), et à la main (`workflow_dispatch`). Le lancement hebdomadaire détecte les nouvelles CVE même quand le code ne change pas.
+
+Les 5 jobs s'exécutent en parallèle :
+
+| Job | Outil | Bloquant ? | Règle PSSI |
+|---|---|---|---|
+| `secrets` | gitleaks | Oui | R1 |
+| `sast` | Semgrep (`p/python`, `p/owasp-top-ten`), SARIF envoyé dans Code scanning | Non (rapport) | R4 |
+| `bandit` | Bandit, `--severity-level medium` | Oui | R4 |
+| `sca` | pip-audit + Trivy `fs` (HIGH/CRITICAL avec correctif) | Oui | R3 |
+| `image` | Trivy sur l'image + SBOM CycloneDX archivé 90 jours | Oui | R5, R6, R10 |
+
+#### Étape 8 – Rendre les contrôles obligatoires
+
+`Secrets (gitleaks)`, `SAST (Bandit)`, `SCA (pip-audit + Trivy)` et `Image (Trivy + SBOM)` sont ajoutés aux status checks requis de `main`. Sur le code actuel, le workflow échoue :
+
+<!-- Capture : workflow Sécurité en échec -->
+
+**Problèmes détectés**
+
+| Outil | Règle ou CVE | Fichier | Sévérité |
+|---|---|---|---|
+| Bandit | B104 `hardcoded_bind_all_interfaces` | `wsgi.py:6` | Moyenne |
+| Bandit | B608 `hardcoded_sql_expressions` (injection SQL) | `app/routes.py:70` | Moyenne |
+| Bandit | B506 `yaml_load` (désérialisation dangereuse) | `app/routes.py:78` | Moyenne |
+| pip-audit | PYSEC-2026-2151 | `flask` 3.0.3 (corrigé en 3.1.3) | <!-- à compléter --> |
+| pip-audit | PYSEC-2026-1860, -2044, -2045, -2046, -2320, -3417, -4312 | `werkzeug` 3.0.3 (corrigé en 3.1.9) | <!-- à compléter --> |
+| pip-audit | PYSEC-2026-1471, -1472, -1475 | `jinja2` 3.1.4 (corrigé en 3.1.6) | <!-- à compléter --> |
+| pip-audit | PYSEC-2026-1872, -1873, -2275 | `requests` 2.31.0 (corrigé en 2.33.0) | <!-- à compléter --> |
+| Trivy (fs) | <!-- à compléter après le run --> | | |
+| Trivy (image) | <!-- à compléter après le run --> | | |
+| Semgrep | <!-- à compléter : Security › Code scanning --> | | |
+
+Les deux B105 de la partie A ont disparu : les secrets ne sont plus dans le code.
+
+<!-- Capture : Security › Code scanning -->
+
 ---
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
