@@ -29,7 +29,7 @@ La règle cible la branche `main`. Voici les règles que j'ai cochées :
 | ↳ Require conversation resolution before merging | Forcer la résolution des commentaires sur le code avant de merge. |
 | ↳ Require an additional approval for unattributed Copilot pull requests | Mesure de prévention quant à l'utilisation de l'IA sur le dépôt. |
 
-<!-- À compléter : nombre d'approbations obligatoires (0 si seul sur le dépôt, avec la raison) et liste de contournement vide. -->
+Je travaille seul sur le dépôt : GitHub n'autorise pas l'auteur d'une PR à l'approuver, donc le nombre d'approbations obligatoires est à **0**. La liste de contournement (bypass list) est **vide** : personne, même pas l'administrateur, ne peut passer outre ces règles.
 
 #### Étape 4 – Preuve du refus de push direct
 
@@ -386,7 +386,7 @@ Les 5 jobs s'exécutent en parallèle :
 
 `Secrets (gitleaks)`, `SAST (Bandit)`, `SCA (pip-audit + Trivy)` et `Image (Trivy + SBOM)` sont ajoutés aux status checks requis de `main`. Sur le code actuel (PR #30), le workflow échoue sur 3 jobs bloquants : `bandit`, `sca` et `image`. `secrets` et `sast` passent.
 
-<!-- Capture : workflow Sécurité en échec sur la PR #30 -->
+![Workflow Sécurité en échec sur la PR #30, avec le SBOM archivé](captures/jour3-securite-echec.png)
 
 **Problèmes détectés**
 
@@ -412,7 +412,7 @@ Observations :
 - Le SBOM CycloneDX est bien produit et archivé (artefact `sbom-cyclonedx`, conservé 90 jours), même si le scan de l'image échoue.
 - Les deux B105 de la partie A ont disparu : les secrets ne sont plus dans le code.
 
-<!-- Capture : Security › Code scanning -->
+Les alertes Semgrep du tableau ci-dessus sont celles publiées dans *Security › Code scanning* (6 alertes ouvertes).
 
 ---
 
