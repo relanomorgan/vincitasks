@@ -1,0 +1,13 @@
+# Exceptions aux scans Trivy (PSSI R8 : justifiée, validée par le RSSI, 30 jours maximum).
+# Format : identifiant suivi de exp:AAAA-MM-JJ ; passé cette date, Trivy signale de nouveau la faille.
+#
+# Aucune vulnérabilité sans correctif n'est présente à ce jour.
+# L'exception ci-dessous est FICTIVE : elle montre seulement le format attendu.
+#
+# Identifiant   : CVE-2026-99999 (fictive)
+# Composant     : libexemple1 (paquet Debian de l'image de base)
+# Justification : aucun correctif publié par Debian ; la fonction vulnérable
+#                 n'est pas appelée par VinciTasks (pas de traitement d'archives).
+# Validé par    : RSSI VinciTasks (fictif), le 2026-12-02
+# Expiration    : 2027-01-01 (30 jours) ; à réexaminer avant cette date
+CVE-2026-99999 exp:2027-01-01
