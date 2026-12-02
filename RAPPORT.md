@@ -398,6 +398,16 @@ Le commit est refusé, le jeton est détecté par la règle `github-pat` :
 
 Secret Protection et Push protection activés dans *Settings › Code security*. GitHub bloque alors côté serveur un push contenant un secret reconnu. C'est un deuxième filet si le hook local n'est pas installé.
 
+![alt text](captures/jour3-secret-protection.png)
+
+Les trois niveaux de protection se complètent :
+
+| Niveau | Outil | Quand ? |
+|---|---|---|
+| Poste du développeur | Hook pre-commit gitleaks | Avant le commit : le secret n'entre jamais dans l'historique. |
+| Serveur GitHub | Push protection | Au moment du push : utile si le hook n'est pas installé ou a été contourné (`--no-verify`). |
+| Pipeline | Job `Secrets (gitleaks)` + Secret scanning | À chaque push et chaque PR, puis surveillance continue du dépôt (alertes). |
+
 ### Étape 5 – Durcir les workflows
 
 Appliqué aux quatre workflows (`ci.yml`, `cd.yml`, `rollback.yml`, `security.yml`) :
@@ -413,6 +423,22 @@ Le fichier `.github/dependabot.yml` surveille chaque semaine trois écosystèmes
 - `github-actions` : les actions épinglées par SHA ;
 - `docker` : l'image de base `python:3.12-slim`.
 
-<!-- Capture : PR ouvertes par Dependabot (non fusionnées) -->
+Peu après le merge, Dependabot a ouvert 6 PR (non fusionnées à ce stade) :
+
+![alt text](captures/jour3-dependabot-pr.png)
+
+| PR | Mise à jour | Observation |
+|---|---|---|
+| #17 | Image `python` 3.12-slim → 3.15-slim | Saut de trois versions de Python. La CI est verte, mais elle teste en Python 3.11 et 3.12, pas dans l'image : il faudrait aligner la matrice de tests sur la version de l'image avant de fusionner. |
+| #18 | `requests` 2.31.0 → 2.34.2 | Version mineure ; la 2.31.0 est concernée par des vulnérabilités connues. À fusionner en priorité. |
+| #19 | `werkzeug` 3.0.3 → 3.1.9 | Version mineure, contient des correctifs de sécurité (le serveur de développement en particulier). |
+| #20 | `pytest` 8.3.3 → 9.2.0 | Dépendance de développement uniquement (`deps-dev`), version majeure : sans impact sur la production. |
+| #21 | `flask` 3.0.3 → 3.1.3 | **CI en échec.** Flask 3.1 exige Werkzeug 3.1 ou plus, alors que `requirements.txt` fixe encore Werkzeug 3.0.3 : l'installation échoue. Ces deux mises à jour doivent être faites ensemble. |
+| #22 | `jinja2` 3.1.4 → 3.1.6 | Version corrective avec des correctifs de sécurité (bac à sable des templates). |
+
+Ce que l'on retient :
+- Dependabot ouvre **une PR par dépendance**, et chacune passe par la CI. Une mise à jour incompatible est donc détectée avant d'arriver sur `main`, comme le montre la #21.
+- Une CI verte ne garantit pas tout : pour la #17, la CI ne teste pas la version de Python de l'image.
+- On pourrait regrouper les mises à jour liées (option `groups` de `dependabot.yml`), par exemple Flask et Werkzeug, pour éviter ce genre de conflit.
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
