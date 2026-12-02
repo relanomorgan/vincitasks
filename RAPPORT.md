@@ -226,11 +226,15 @@ Digest de l'image 1.0.0 (`ghcr.io/relanomorgan/vincitasks:1.0.0`) : `sha256:bfe9
 | Environnement | Règles |
 |---|---|
 | `recette` | Aucune approbation ; déploiement autorisé uniquement depuis `main` et les tags `v*` |
-| `production` | Approbation obligatoire (Required reviewers), Prevent self-review, mêmes branches autorisées |
+| `production` | Approbation obligatoire (Required reviewers : moi), mêmes branches autorisées |
 
 Limiter les branches autorisées empêche de déployer depuis une branche de travail non relue. L'approbation obligatoire garde une validation humaine avant la mise en production.
 
+*Prevent self-review* n'est pas activé : je suis seul sur le dépôt, et cette option m'empêcherait d'approuver mes propres déploiements.
+
 ![Environnements recette et production](captures/jour2-environnements.png)
+
+> **Incident constaté au jour 3 :** le déploiement du merge de la PR #30 est parti en production sans attendre d'approbation. La règle *Required reviewers* n'était plus présente sur l'environnement `production`, seule la restriction de branches restait. Elle a été remise en place. Leçon : une règle de protection se vérifie, elle ne se suppose pas.
 
 #### Étape 6 – Jobs de déploiement
 
