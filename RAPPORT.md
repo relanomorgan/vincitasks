@@ -295,4 +295,115 @@ Deux idées pour réduire ce temps :
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
+### Étape 1 – Inventaire des secrets
+
+Commande lancée à la racine du dépôt (gitleaks 8.30.1) :
+
+```bash
+gitleaks git -v
+```
+
+Résultat : 28 commits analysés, **1 fuite détectée**.
+
+| Fichier et ligne | Règle gitleaks | Vrai secret ou faux positif ? | Justification |
+|---|---|---|---|
+| `app/config.py:10` (commit `4fc8af5`) | `generic-api-key` | **Vrai secret** | `STORAGE_SECRET_ACCESS_KEY` contient une clé d'accès au stockage écrite en dur. C'est une chaîne aléatoire de 40 caractères (entropie 5,13), au format d'une clé secrète de type AWS. Elle est dans l'historique Git depuis le premier commit : même supprimée du code, elle reste lisible dans l'historique. Il faut donc la considérer comme compromise, la révoquer et la remplacer. |
+
+Gitleaks ne détecte pas tout. Le même fichier contient deux autres valeurs sensibles qu'il n'a pas signalées :
+- `app/config.py:8` : `SECRET_KEY = "vinci-super-secret-key-2026"`. C'est la clé Flask qui signe les sessions, donc un **vrai secret**. Gitleaks ne la signale pas, car son entropie est trop faible (des mots lisibles).
+- `app/config.py:9` : `STORAGE_ACCESS_KEY_ID = "AKIAZ7VINCITASKS0001"`. C'est l'identifiant associé à la clé secrète. Ce n'est pas un secret à lui seul, mais il ne doit pas non plus être dans le code. La règle AWS de gitleaks ne le reconnaît pas, car il contient des caractères (`0`, `1`) absents des vrais identifiants AWS.
+
+Le commentaire `# TODO : sortir ces valeurs du code avant la mise en production` confirme que ces valeurs n'ont rien à faire dans le dépôt. Elles doivent être lues depuis des variables d'environnement, alimentées par les secrets GitHub en CI/CD.
+
+### Analyse statique avec bandit
+
+Commande lancée : `bandit -r app wsgi.py`. Bandit a analysé 110 lignes et remonté **5 problèmes** (2 de sévérité faible, 3 de sévérité moyenne) :
+
+| Fichier et ligne | Règle bandit | Sévérité / confiance | Analyse |
+|---|---|---|---|
+| `wsgi.py:6` | B104 `hardcoded_bind_all_interfaces` | Moyenne / Moyenne | `app.run(host="0.0.0.0", debug=True)` écoute sur toutes les interfaces, **avec le mode debug activé**. Ce bloc ne sert qu'au lancement local (en production, c'est gunicorn qui démarre l'application), mais le debugger Werkzeug exposé sur le réseau permet d'exécuter du code à distance. Il faut désactiver `debug` ou écouter uniquement sur `127.0.0.1`. |
+| `app/config.py:8` | B105 `hardcoded_password_string` | Faible / Moyenne | Même `SECRET_KEY` que ci-dessus : **vrai secret**. |
+| `app/config.py:10` | B105 `hardcoded_password_string` | Faible / Moyenne | Même clé que celle détectée par gitleaks : **vrai secret**. |
+| `app/routes.py:70` | B608 `hardcoded_sql_expressions` | Moyenne / Faible | **Vraie injection SQL** : le paramètre `q` venant de l'utilisateur est concaténé directement dans la requête. Correction : requête paramétrée, `execute("... WHERE title LIKE ?", (f"%{q}%",))`. |
+| `app/routes.py:78` | B506 `yaml_load` | Moyenne / Haute | **Vraie vulnérabilité** : `yaml.load(..., Loader=yaml.Loader)` sur le corps de la requête permet d'instancier des objets Python arbitraires, donc d'exécuter du code à distance. Correction : `yaml.safe_load(...)`. |
+
+Bandit retrouve deux des trois secrets, mais pas l'identifiant de clé. En plus, il détecte des failles de code (injection SQL, désérialisation YAML) que gitleaks ne peut pas voir. Les deux outils sont donc complémentaires.
+
+### Étape 2 – Procédure de remédiation
+
+Voici ce que l'équipe ferait si ces secrets étaient réels. Le principe directeur : **un secret poussé est un secret compromis**. Le supprimer du code ne suffit pas.
+
+**1. En premier : révoquer, puis remplacer (dans l'heure)**
+- Clé de stockage (`STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY`) : la désactiver puis la supprimer chez le fournisseur, et en générer une nouvelle. C'est la priorité absolue, car elle donne accès aux données.
+- `SECRET_KEY` Flask : en générer une nouvelle (`python -c "import secrets; print(secrets.token_hex(32))"`). Toutes les sessions signées avec l'ancienne deviennent invalides, et les utilisateurs devront se reconnecter.
+- Ranger les nouvelles valeurs **uniquement** dans le gestionnaire de secrets (secrets d'environnement GitHub), jamais dans le code.
+
+**2. Ensuite : corriger le code et redéployer**
+- Lire les secrets depuis l'environnement (étape 3), puis redéployer avec les nouvelles valeurs.
+- Vérifier que l'application fonctionne avec les nouveaux secrets (test de fumée).
+
+**3. Prévenir**
+- Le responsable technique et l'équipe sécurité (RSSI), dès la découverte.
+- L'équipe qui exploite le stockage, pour la rotation et l'analyse des accès.
+- Si des données personnelles ont pu être consultées : le DPO, qui juge s'il faut notifier la CNIL (sous 72 h selon le RGPD) et les personnes concernées.
+
+**4. Vérifier qu'aucun usage frauduleux n'a eu lieu**
+- Délimiter la fenêtre d'exposition, du premier commit contenant le secret (`4fc8af5`, le 30/11/2026) jusqu'à sa révocation.
+- Analyser les journaux d'accès du stockage sur cette période (CloudTrail pour AWS, par exemple) : appels faits avec cette clé, adresses IP inconnues, volumes de téléchargement anormaux, création de ressources.
+- Contrôler la facturation, car un pic peut trahir un usage détourné (minage, stockage).
+- Pour la `SECRET_KEY` : rechercher dans les logs applicatifs des sessions incohérentes ou des comptes accédés de façon anormale.
+- Vérifier qui a pu voir le dépôt : dépôt public ou non, forks, clones.
+
+**5. Faut-il réécrire l'historique Git ?**
+
+| | |
+|---|---|
+| **Avantages** | Le secret disparaît de l'historique : les futurs clones, les scanners et les curieux ne le trouvent plus. On évite aussi de le revoir à chaque scan gitleaks. |
+| **Risques** | Tous les SHA de commits changent à partir du commit réécrit. Il faut forcer le push (`git push --force`) sur `main`, ce qui casse les clones et les branches de tout le monde. Les PR, les tags, les releases et les liens vers des commits sont désynchronisés. Les images déjà publiées (`sha-xxxxxxx`) ne correspondent plus à un commit existant. Une erreur de manipulation (`git filter-repo`, BFG) peut aussi détruire du travail. |
+| **Ce que ça ne résout pas** | Le secret a déjà fuité : il reste dans les clones locaux, les forks, les caches de GitHub (vues de commits, PR), les logs de CI et les éventuels miroirs. **Seule la révocation protège réellement.** |
+
+**Notre choix :** ne pas réécrire l'historique. Les secrets étant révoqués, ils ne valent plus rien, et la réécriture coûterait plus cher qu'elle ne rapporte. On documente plutôt leurs empreintes dans `.gitleaksignore` (étape 4). On ne réécrirait l'historique que pour un secret impossible à révoquer, ou pour des données personnelles qui ne doivent légalement plus être conservées.
+
+### Étape 3 – Externaliser les secrets
+
+- `app/config.py` : chaque valeur en dur est remplacée par `os.environ.get("NOM", "")`.
+- Le secret d'environnement `SECRET_KEY` est ajouté dans GitHub (*Settings › Environments › production › Add secret*).
+- `scripts/deploy.sh` passe la variable au conteneur avec `-e SECRET_KEY`. Sans valeur après le nom, Docker reprend celle de l'environnement du job, donc le secret n'apparaît ni dans la commande ni dans les logs.
+- Dans `cd.yml` (job `deploy-production`) et `rollback.yml`, l'étape de déploiement reçoit le secret par `env: SECRET_KEY: ${{ secrets.SECRET_KEY }}`.
+
+Les tests passent toujours (`pytest` : 9 tests réussis) et `ruff check` ne signale rien.
+
+### Étape 4 – gitleaks en CI et en pre-commit
+
+Le workflow `.github/workflows/security.yml` lance gitleaks sur tout l'historique (`fetch-depth: 0`) à chaque push et à chaque PR sur `main`.
+
+**Le job échoue-t-il alors que les secrets ont été retirés ? Oui.** Gitleaks n'analyse pas seulement la dernière version des fichiers, mais **chaque commit de l'historique**. Or le commit `4fc8af5` contient toujours la clé : la retirer dans un nouveau commit ne modifie pas les commits passés. C'est d'ailleurs la raison pour laquelle un secret poussé doit être révoqué.
+
+Puisque le secret est révoqué et que l'historique n'est pas réécrit (étape 2), son empreinte est ajoutée dans `.gitleaksignore`, avec la date de révocation en commentaire. Gitleaks l'ignore désormais, mais détectera toujours tout **nouveau** secret. Vérification en local : `gitleaks git -v` affiche `no leaks found`.
+
+Un hook pre-commit (`.pre-commit-config.yaml`) lance gitleaks sur les fichiers indexés **avant** chaque commit. Le secret est ainsi bloqué sur le poste du développeur, avant même d'entrer dans l'historique. Test : commit d'un faux jeton `ghp_` suivi de 36 caractères.
+
+Le commit est refusé, le jeton est détecté par la règle `github-pat` :
+
+![alt text](captures/jour3-pre-commit-gitleaks.png)
+
+Secret Protection et Push protection activés dans *Settings › Code security*. GitHub bloque alors côté serveur un push contenant un secret reconnu. C'est un deuxième filet si le hook local n'est pas installé.
+
+### Étape 5 – Durcir les workflows
+
+Appliqué aux quatre workflows (`ci.yml`, `cd.yml`, `rollback.yml`, `security.yml`) :
+- **`permissions: {}`** au niveau du workflow, puis uniquement les droits nécessaires job par job (`contents: read` partout, `packages: write` pour publier l'image, `packages: read` pour la déployer, `contents: write` seulement pour créer la release). Si une action est compromise, le jeton qu'elle reçoit ne peut presque rien faire.
+- **`persist-credentials: false`** sur chaque `actions/checkout` : aucun job ne pousse sur le dépôt, donc le jeton n'est pas laissé dans `.git/config`, où une étape suivante pourrait le lire.
+- **Épinglage par SHA de commit complet** de toutes les actions, avec la version en commentaire (ex. `actions/checkout@11d5960a… # v4.4.0`). Un tag comme `v4` peut être déplacé vers du code malveillant, alors qu'un SHA est immuable. Dependabot se charge ensuite de proposer les mises à jour.
+- **Aucune commande `run:` n'utilise `${{ github.event... }}`** (vérifié par recherche dans `.github/`). Les valeurs externes, comme l'entrée `version` du rollback, passent par `env:` puis par `"$VERSION"`, ce qui évite l'injection de commandes shell.
+
+### Étape 6 – Dependabot
+
+Le fichier `.github/dependabot.yml` surveille chaque semaine trois écosystèmes :
+- `pip` : `requirements.txt` ;
+- `github-actions` : les actions épinglées par SHA ;
+- `docker` : l'image de base `python:3.12-slim`.
+
+<!-- Capture : PR ouvertes par Dependabot (non fusionnées) -->
+
 ## Jour 4 – DAST, non-régression, performance du pipeline
