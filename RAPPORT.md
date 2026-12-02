@@ -310,8 +310,10 @@ Résultat : 28 commits analysés, **1 fuite détectée**.
 | `app/config.py:10` (commit `4fc8af5`) | `generic-api-key` | **Vrai secret** | `STORAGE_SECRET_ACCESS_KEY` contient une clé d'accès au stockage écrite en dur. C'est une chaîne aléatoire de 40 caractères (entropie 5,13), au format d'une clé secrète de type AWS. Elle est dans l'historique Git depuis le premier commit : même supprimée du code, elle reste lisible dans l'historique. Il faut donc la considérer comme compromise, la révoquer et la remplacer. |
 
 Gitleaks ne détecte pas tout. Le même fichier contient deux autres valeurs sensibles qu'il n'a pas signalées :
-- `app/config.py:8` : `SECRET_KEY = "vinci-super-secret-key-2026"`. C'est la clé Flask qui signe les sessions, donc un **vrai secret**. Gitleaks ne la signale pas, car son entropie est trop faible (des mots lisibles).
-- `app/config.py:9` : `STORAGE_ACCESS_KEY_ID = "AKIAZ7VINCITASKS0001"`. C'est l'identifiant associé à la clé secrète. Ce n'est pas un secret à lui seul, mais il ne doit pas non plus être dans le code. La règle AWS de gitleaks ne le reconnaît pas, car il contient des caractères (`0`, `1`) absents des vrais identifiants AWS.
+- `app/config.py:8` : `SECRET_KEY = "vinci-super-…"` (valeur masquée). C'est la clé Flask qui signe les sessions, donc un **vrai secret**. Gitleaks ne la signale pas, car son entropie est trop faible (des mots lisibles).
+- `app/config.py:9` : `STORAGE_ACCESS_KEY_ID = "AKIA…"` (valeur masquée). C'est l'identifiant associé à la clé secrète. Ce n'est pas un secret à lui seul, mais il ne doit pas non plus être dans le code. Gitleaks 8.30 ne le reconnaît pas, car sa règle AWS exige l'alphabet exact des vrais identifiants, qui exclut les chiffres `0` et `1`. L'ancienne version 8.24, elle, le détecte (voir l'étape 4).
+
+> Les valeurs sont volontairement masquées dans ce rapport : recopier un secret dans la documentation crée une nouvelle fuite.
 
 Le commentaire `# TODO : sortir ces valeurs du code avant la mise en production` confirme que ces valeurs n'ont rien à faire dans le dépôt. Elles doivent être lues depuis des variables d'environnement, alimentées par les secrets GitHub en CI/CD.
 
@@ -380,6 +382,13 @@ Le workflow `.github/workflows/security.yml` lance gitleaks sur tout l'historiqu
 **Le job échoue-t-il alors que les secrets ont été retirés ? Oui.** Gitleaks n'analyse pas seulement la dernière version des fichiers, mais **chaque commit de l'historique**. Or le commit `4fc8af5` contient toujours la clé : la retirer dans un nouveau commit ne modifie pas les commits passés. C'est d'ailleurs la raison pour laquelle un secret poussé doit être révoqué.
 
 Puisque le secret est révoqué et que l'historique n'est pas réécrit (étape 2), son empreinte est ajoutée dans `.gitleaksignore`, avec la date de révocation en commentaire. Gitleaks l'ignore désormais, mais détectera toujours tout **nouveau** secret. Vérification en local : `gitleaks git -v` affiche `no leaks found`.
+
+**Incident lors de la première PR :** le job a échoué sur `RAPPORT.md`, avec la règle `aws-access-token`. Le rapport recopiait l'identifiant de clé en clair, et l'action utilisait par défaut gitleaks 8.24.3, dont la règle AWS est plus large que celle de la 8.30.1 installée en local. Corrections :
+- les valeurs sont masquées dans le rapport ;
+- la version est fixée dans le workflow (`GITLEAKS_VERSION: 8.30.1`), la même que celle du hook pre-commit, pour avoir les mêmes règles partout ;
+- l'empreinte de l'identifiant révoqué dans `config.py` est ajoutée au `.gitleaksignore`.
+
+Leçon : un secret recopié dans la documentation est une fuite comme une autre, et le scanner l'a vu.
 
 Un hook pre-commit (`.pre-commit-config.yaml`) lance gitleaks sur les fichiers indexés **avant** chaque commit. Le secret est ainsi bloqué sur le poste du développeur, avant même d'entrer dans l'historique. Test : commit d'un faux jeton `ghp_` suivi de 36 caractères.
 
