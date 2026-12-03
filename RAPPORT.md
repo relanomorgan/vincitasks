@@ -486,3 +486,5 @@ Aucune vulnérabilité ne reste sans correctif. `.trivyignore` contient donc une
 ---
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
+
+Dépôt de référence : Baptiste VIDAL
