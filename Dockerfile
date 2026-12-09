@@ -1,6 +1,6 @@
 # ---------- Étape 1 : build ----------
 # Installe les dépendances Python dans /install
-FROM python:3.12-slim AS build
+FROM python:3.13-slim AS build
 
 WORKDIR /build
 
@@ -12,7 +12,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ---------- Étape 2 : image finale ----------
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 # Correctifs de sécurité des paquets système de l'image de base (ex. CVE-2026-124851 sur libzstd1)
 RUN apt-get update \
